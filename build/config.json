@@ -1,0 +1,11 @@
+{
+  "name": "BexeStudio",
+  "onefile": true,
+  "windowed": true,
+  "icon": true,
+  "files": [],
+  "hidden": "webview",
+  "extra": "--collect-all webview",
+  "bexePage": true,
+  "stamp": 1796204935195
+}
