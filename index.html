@@ -176,6 +176,11 @@ textarea.prose { font-family: inherit; white-space: pre-wrap; }
 .check { display: flex; align-items: center; gap: 8px; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .scroll { overflow: auto; }
+.scroll > * { flex: none; }
+.second { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.files:empty { display: none; }
+.files div { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.files span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* Console */
 .splitter { height: 8px; margin: -4px 0; cursor: row-resize; position: relative; touch-action: none; }
@@ -322,8 +327,15 @@ body.remote .desk-only { display: none !important; }
           <p class="hint">Un paquet par ligne. Les modules importés dans le Python sont détectés et ajoutés seuls ; l'installation se fait au lancement.</p>
         </div>
         <div class="card scroll">
-          <h2>Export vers Bexe (.exe)</h2>
-          <p class="hint">Ces options servent seulement quand tu copies le projet pour Bexe.</p>
+          <h2>Fichiers joints</h2>
+          <p class="hint">Images, sons, données utilisés par l'application (20 Mo maximum par fichier).</p>
+          <div id="fileList" class="files"></div>
+          <div class="row">
+            <button id="addFileBtn" type="button">Ajouter des fichiers</button>
+            <input type="file" id="fileInput" multiple hidden>
+          </div>
+          <h2 class="second">Export vers Bexe (.exe)</h2>
+          <p class="hint">Ces options servent seulement à créer l'EXE avec Bexe.</p>
           <div class="field">
             <label class="label" for="hiddenInput">Imports cachés (séparés par des virgules)</label>
             <input type="text" id="hiddenInput" autocomplete="off">
@@ -334,6 +346,10 @@ body.remote .desk-only { display: none !important; }
           </div>
           <label class="check"><input type="checkbox" id="onefileChk" checked> Un seul fichier (--onefile)</label>
           <label class="check"><input type="checkbox" id="windowedChk" checked> Sans console (--windowed)</label>
+          <div class="row">
+            <button id="exportBtn" type="button">Copier pour Bexe</button>
+            <span class="hint">Si Bexe est ouvert sur un autre appareil.</span>
+          </div>
           <p class="hint" id="dataInfo"></p>
         </div>
       </div>
@@ -379,7 +395,7 @@ body.remote .desk-only { display: none !important; }
     <button id="runBtn" class="primary" type="button" disabled>&#9654; Lancer</button>
     <button id="stopBtn" class="stop" type="button" disabled>&#9632; Arrêter</button>
     <span id="msg" class="msg" role="status"></span>
-    <button id="exportBtn" type="button">Copier pour Bexe</button>
+    <button id="sendBtn" type="button">Envoyer à Bexe</button>
   </footer>
 </div>
 
@@ -454,7 +470,8 @@ const state = {
   token: "",
   offline: false,
   mobile: null,
-  mobileIp: ""
+  mobileIp: "",
+  received: ""
 };
 
 function $(id) {
@@ -556,7 +573,64 @@ function fill(data) {
   $("windowedChk").checked = data.config.windowed;
   state.version = data.version;
   state.dirty = false;
+  showFiles(data.files);
   showSave();
+}
+
+/* ---------- Fichiers joints ---------- */
+
+function showFiles(files) {
+  const rows = files.map((file) => {
+    const row = document.createElement("div");
+    const label = document.createElement("span");
+    label.textContent = file.name + " (" + Math.max(1, Math.round(file.size / 1024)) + " Ko)";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "small";
+    remove.textContent = "Retirer";
+    remove.addEventListener("click", () => guarded(() => onDeleteFile(file.name)));
+    row.append(label, remove);
+    return row;
+  });
+  $("fileList").replaceChildren(...rows);
+}
+
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(new Error("Lecture impossible : " + file.name));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function onAddFiles() {
+  const files = Array.from($("fileInput").files);
+  const app = state.app;
+  await saveCurrent();
+  for (const file of files) {
+    if (file.size > 20 * 1024 * 1024) {
+      throw new Error("Fichier trop lourd (20 Mo maximum) : " + file.name);
+    }
+    setMsg("Ajout de " + file.name + "...", "");
+    const res = await api("add_file", app, file.name, await readBase64(file));
+    if (app === state.app) {
+      state.version = res.version;
+      showFiles(res.files);
+    }
+  }
+  $("fileInput").value = "";
+  setMsg(files.length + " fichier(s) ajouté(s).", "good");
+}
+
+async function onDeleteFile(name) {
+  if (!confirm("Retirer " + name + " de l'application ?")) {
+    return;
+  }
+  await saveCurrent();
+  const res = await api("delete_file", state.app, name);
+  state.version = res.version;
+  showFiles(res.files);
 }
 
 function showSave() {
@@ -768,6 +842,55 @@ async function onExport() {
   }
 }
 
+async function onSend() {
+  if (!REMOTE) {
+    await saveCurrent();
+    await api("send_to_bexe", state.app);
+    setMsg("Bexe s'ouvre dans ton navigateur avec le projet.", "good");
+    return;
+  }
+  // L'onglet est ouvert tout de suite : après une attente, le téléphone le bloquerait
+  const tab = window.open("", "_blank");
+  try {
+    await saveCurrent();
+    const url = await api("bexe_link", state.app, location.origin);
+    if (tab) {
+      tab.location.href = url;
+      setMsg("Projet envoyé à Bexe.", "good");
+    } else {
+      location.href = url;
+    }
+  } catch (e) {
+    if (tab) {
+      tab.close();
+    }
+    throw e;
+  }
+}
+
+/* Projet envoyé par Bexe : rien n'est écrit sans confirmation */
+async function offerImport(info) {
+  const question = info.exists
+    ? "Projet " + info.name + " reçu de Bexe. Remplacer la version de Studio ?" + NL + NL + "L'actuelle reste disponible avec « Version précédente »."
+    : "Projet " + info.name + " reçu de Bexe. L'ajouter à Studio ?";
+  if (!confirm(question)) {
+    await api("drop_incoming", info.key);
+    setMsg("Projet reçu ignoré.", "");
+    return;
+  }
+  await saveCurrent();
+  const done = await api("import_incoming", info.key);
+  const s = await api("get_state");
+  refreshApps(s.apps, done.name);
+  await loadApp(done.name);
+  showTab("py");
+  if (done.missing.length > 0) {
+    setMsg("Projet " + done.name + " ouvert. Fichiers à ajouter dans Réglages : " + done.missing.join(", "), "err");
+  } else {
+    setMsg("Projet " + done.name + " ouvert depuis Bexe. Clique sur Lancer.", "good");
+  }
+}
+
 async function onAsk() {
   await saveCurrent();
   const text = await api("ask_ai", state.app, $("changeText").value);
@@ -818,42 +941,24 @@ async function onPrepare() {
 }
 
 async function applyAI(text) {
-  const r = await api("parse_ai", text);
-  let target = state.app;
-  const wanted = r.NOM ? r.NOM.trim() : "";
-  if (NAME_OK.test(wanted)) {
-    target = wanted;
-  }
+  const r = await api("parse_ai", text, state.app);
+  const target = r.NOM;
   const exists = state.apps.includes(target);
+  const parts = ["PYTHON", "HTML", "BIBLIOTHEQUES"].filter((key) => key in r);
   const question = exists
-    ? "Remplacer le code de " + target + " par la réponse IA ?"
+    ? "Appliquer la réponse à " + target + " ?" + NL + NL + "Remplacé : " + (parts.length > 0 ? parts.join(", ") : "options seulement") + "."
     : "Créer l'application " + target + " avec la réponse IA ?";
   if (!confirm(question)) {
     return;
   }
   await saveCurrent();
-  if (!exists) {
-    await api("new_app", target);
-  }
-  await api("snapshot_app", target);
-  const data = {
-    py: r.PYTHON,
-    html: r.HTML ? r.HTML : "",
-    reqs: r.BIBLIOTHEQUES ? r.BIBLIOTHEQUES : "",
-    config: {
-      hidden: r.HIDDEN ? r.HIDDEN : "",
-      extra: r.ARGUMENTS ? r.ARGUMENTS : "",
-      onefile: r.ONEFILE ? /oui/i.test(r.ONEFILE) : true,
-      windowed: r.WINDOWED ? /oui/i.test(r.WINDOWED) : true
-    }
-  };
-  await api("save_app", target, data);
+  await api("apply_ai", target, r);
   const s = await api("get_state");
   refreshApps(s.apps, target);
   await loadApp(target);
   $("aiText").value = "";
-  showTab("py");
-  const notes = r._notes ? r._notes : [];
+  showTab("PYTHON" in r ? "py" : "HTML" in r ? "html" : "set");
+  const notes = r._notes;
   if (notes.length > 0) {
     setMsg("Projet " + target + " rempli. " + notes.length + " correction(s) automatique(s) : " + notes.join(" ; ") + ".", "good");
   } else {
@@ -954,6 +1059,10 @@ async function poll() {
     }
     if (!$("mobileModal").hidden) {
       refreshMobileClients(d);
+    }
+    if (!REMOTE && d.incoming) {
+      const info = await api("take_incoming");
+      setTimeout(() => guarded(() => offerImport(info)), 0);
     }
   } catch (e) {
     if (REMOTE && e && e.offline) {
@@ -1419,6 +1528,9 @@ function bind() {
   $("runBtn").addEventListener("click", () => guarded(onRun));
   $("stopBtn").addEventListener("click", () => guarded(onStop));
   $("exportBtn").addEventListener("click", () => guarded(onExport));
+  $("sendBtn").addEventListener("click", () => guarded(onSend));
+  $("addFileBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", () => guarded(onAddFiles));
   $("folderBtn").addEventListener("click", () => guarded(onFolder));
   $("prepareBtn").addEventListener("click", () => guarded(onPrepare));
   $("aiApplyBtn").addEventListener("click", () => guarded(onApplyAI));
@@ -1502,6 +1614,11 @@ async function init() {
     state.ready = true;
     state.timer = setInterval(poll, REMOTE ? 800 : 400);
     poll();
+    if (state.received) {
+      const packed = state.received;
+      state.received = "";
+      await guarded(async () => offerImport(await api("receive_link", packed)));
+    }
   } catch (e) {
     state.starting = false;
     if (!(e && e.auth)) {
@@ -1515,7 +1632,12 @@ function start() {
   setConsole(window.innerWidth > 720);
   if (REMOTE) {
     document.body.classList.add("remote");
-    const fromLink = location.hash.length > 1 ? location.hash.slice(1) : "";
+    let fromLink = location.hash.length > 1 ? location.hash.slice(1) : "";
+    if (fromLink.startsWith("recevoir=")) {
+      state.received = fromLink.slice(9);
+      fromLink = "";
+      history.replaceState(null, "", location.pathname);
+    }
     if (fromLink) {
       state.token = fromLink;
       storeToken(fromLink);

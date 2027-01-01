@@ -1,4 +1,5 @@
 import ast
+import base64
 import hmac
 import http.server
 import ipaddress
@@ -13,8 +14,11 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
+import webbrowser
 import zipfile
+import zlib
 from pathlib import Path
 
 import webview
@@ -25,8 +29,19 @@ TOKEN_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 MAX_BODY = 30 * 1024 * 1024
 RPC_ALLOWED = (
     "get_state", "load_app", "save_app", "new_app", "run_app", "stop_app", "poll", "export_bexe",
-    "parse_ai", "ask_ai", "snapshot_app", "undo_app", "prepare_python",
+    "parse_ai", "apply_ai", "ask_ai", "snapshot_app", "undo_app", "prepare_python",
+    "add_file", "delete_file", "bexe_link", "receive_link", "import_incoming", "drop_incoming",
 )
+BEXE_URL = "https://mekeirish.github.io/BEXE/"
+# Longueur maximale du projet transmis dans un lien (les navigateurs acceptent 2 Mo, les téléphones moins)
+LINK_MAX_PC = 1500000
+LINK_MAX_PHONE = 300000
+UNPACK_MAX = 80 * 1024 * 1024
+FILE_MAX = 20 * 1024 * 1024
+# Écrits en deux morceaux : Bexe ne doit pas les prendre pour un vrai module de licence ou un collage abîmé
+LIC_START = "#" + " ===== LICENCE"
+LIC_END = "#" + " ===== FIN LICENCE ====="
+BROKEN_PIPE = "\\" + "vert{" + "}"
 HTML_PAGE = {{HTML_PAGE}}
 
 PY_VERSION = "3.12.8"
@@ -85,7 +100,12 @@ PIP_NAMES = {
     "matplotlib": "matplotlib", "scipy": "scipy", "sklearn": "scikit-learn", "lxml": "lxml", "tqdm": "tqdm",
     "pygame": "pygame", "pynput": "pynput", "keyboard": "keyboard", "mutagen": "mutagen", "send2trash": "send2trash",
     "xlrd": "xlrd", "xlsxwriter": "xlsxwriter", "markdown": "markdown", "jinja2": "jinja2", "cryptography": "cryptography",
+    "flask_socketio": "flask-socketio", "simple_websocket": "simple-websocket", "flask_cors": "flask-cors",
+    "mss": "mss", "uiautomation": "uiautomation", "qrcode": "qrcode[pil]", "pystray": "pystray",
+    "zeroconf": "zeroconf", "comtypes": "comtypes",
 }
+# Paquets à ajouter avec certaines bibliothèques
+PIP_WITH = {"flask_socketio": ["simple-websocket"]}
 HISTORY_KEEP = 30
 HISTORY_GAP = 120
 APP_FILES = ("app.py", "page.html", "requirements.txt", "config.json")
@@ -159,33 +179,128 @@ def fail(exc):
     return {"ok": False, "error": type(exc).__name__ + ": " + str(exc)}
 
 
+def repair_paste(text):
+    """Rétablit les barres verticales abîmées par un copier-coller."""
+    return str(text).replace(BROKEN_PIPE, chr(124))
+
+
+def licence_span(py):
+    """Début et fin du module de licence ajouté par Bexe, ou None."""
+    start = py.find(LIC_START)
+    end = py.find(LIC_END)
+    if start < 0 or end < start:
+        return None
+    return start, end + len(LIC_END)
+
+
+def clean_filename(name):
+    """Même règle que Bexe : sans accents ni espaces."""
+    text = unicodedata.normalize("NFD", os.path.basename(str(name).replace("\\", "/")))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    text = re.sub(r"[^A-Za-z0-9._-]", "_", text)
+    if not text.strip("."):
+        raise ValueError("Nom de fichier invalide.")
+    return text
+
+
+def pack_link(data):
+    raw = zlib.compress(json.dumps(data, ensure_ascii=False).encode("utf-8"), 9)
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def unpack_link(text):
+    try:
+        text = str(text).strip()
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        engine = zlib.decompressobj()
+        body = engine.decompress(raw, UNPACK_MAX)
+        if engine.unconsumed_tail:
+            raise ValueError("trop gros")
+        data = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise ValueError("Projet reçu illisible : recommence depuis Bexe.")
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+        raise ValueError("Projet reçu incomplet : recommence depuis Bexe.")
+    return data
+
+
 def marker(key):
     return "=" * 3 + " BEXE:" + key + " " + "=" * 3
+
+
+PAGE_HEAD = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<title>Bexe Studio</title><style>body{font-family:"Segoe UI",system-ui,sans-serif;background:#0d0f13;color:#e6e9f0;'
+    'display:grid;place-items:center;min-height:90vh;margin:0;padding:16px;text-align:center;font-size:17px}</style></head><body>'
+)
+SEND_PAGE = PAGE_HEAD + '<p>Ouverture de Bexe...</p><script>location.replace(__URL__);</script></body></html>'
+RECEIVE_PAGE = PAGE_HEAD + '''<p id="text">Envoi vers Bexe Studio...</p><script>
+const text = document.getElementById("text");
+const data = location.hash.slice(1);
+history.replaceState(null, "", location.pathname);
+fetch("/recevoir", { method: "POST", body: data })
+  .then((res) => res.json())
+  .then((res) => {
+    text.textContent = res.ok
+      ? "Projet " + res.data.name + " reçu. Retourne dans la fenêtre Bexe Studio pour confirmer, puis ferme cet onglet."
+      : res.error;
+  })
+  .catch(() => { text.textContent = "Envoi impossible : recommence depuis Bexe."; });
+</script></body></html>'''
 
 
 class QuietHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _page(self, code, text, ctype="text/html") -> None:
+        content = text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _local_host(self) -> bool:
+        return self.headers.get("Host", "") == "127.0.0.1:" + str(self.server.server_address[1])
+
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
-            content = HTML_PAGE.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(content)
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            self._page(200, HTML_PAGE)
+        elif path == "/recevoir" and self._local_host():
+            self._page(200, RECEIVE_PAGE)
+        elif path.startswith("/envoi/") and self._local_host():
+            url = self.server.api._take_outgoing(path[len("/envoi/"):])
+            if url:
+                self._page(200, SEND_PAGE.replace("__URL__", json.dumps(url)))
+            else:
+                self._page(404, "Lien déjà utilisé : recommence depuis Bexe Studio.", "text/plain")
         else:
-            self.send_response(404)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(b"Not found")
+            self._page(404, "Not found", "text/plain")
+
+    def do_POST(self):
+        """Projet envoyé par Bexe : accepté seulement depuis notre propre page, puis confirmé dans Studio."""
+        try:
+            origin = "http://127.0.0.1:" + str(self.server.server_address[1])
+            if self.path != "/recevoir" or not self._local_host() or self.headers.get("Origin", "") != origin:
+                self._page(403, json.dumps(fail(ValueError("Refusé."))), "application/json")
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                raise ValueError("Projet trop gros.")
+            result = self.server.api.receive_link(self.rfile.read(length).decode("utf-8"), True)
+            self._page(200, json.dumps(result, ensure_ascii=False), "application/json")
+        except Exception as exc:
+            self._page(500, json.dumps(fail(exc), ensure_ascii=False), "application/json")
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    api = None
 
 
 class MobileServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -277,6 +392,9 @@ class Api:
         self._mobile = None
         self._fails = {}
         self._clients = {}
+        self._outgoing = {}
+        self._incoming = {}
+        self._incoming_pc = ""
 
     def set_window(self, window):
         self._window = window
@@ -427,6 +545,7 @@ class Api:
             "reqs": self._read_text(app / "requirements.txt"),
             "config": self._clean_config(cfg),
             "version": self._version,
+            "files": self._file_list(name),
         }
 
     def _app_names(self) -> list:
@@ -460,6 +579,10 @@ class Api:
 
     def _normalize(self, py, html):
         notes = []
+        repaired = repair_paste(py)
+        if repaired != py:
+            py = repaired
+            notes.append("barres verticales rétablies (collage abîmé)")
         cleaned = strip_block_marks(py)
         if cleaned != py:
             py = cleaned
@@ -512,11 +635,13 @@ class Api:
                     modules.add(alias.name.split(".")[0])
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 modules.add(node.module.split(".")[0])
+        def base(text):
+            return re.split(r"[<>=!~\[; ]", text.strip())[0].lower()
+
         present = set()
         for line in reqs.split("\n"):
-            first = re.split(r"[<>=!~\[; ]", line.strip())[0].lower()
-            if first:
-                present.add(first)
+            if base(line):
+                present.add(base(line))
         added = []
         unknown = []
         for module in sorted(modules):
@@ -526,8 +651,10 @@ class Api:
                 continue
             pip = PIP_NAMES.get(module)
             if pip:
-                if pip.lower() not in present and pip not in added:
-                    added.append(pip)
+                for package in [pip] + PIP_WITH.get(module, []):
+                    if base(package) not in present:
+                        present.add(base(package))
+                        added.append(package)
             elif module.lower() not in present:
                 unknown.append(module)
         new_reqs = reqs
@@ -742,7 +869,7 @@ class Api:
                 return
             py = self._python_exe()
             code = self._read_text(app / "app.py")
-            html = self._read_text(app / "page.html")
+            html = repair_paste(self._read_text(app / "page.html"))
             reqs = self._read_text(app / "requirements.txt")
             run_dir = app / ".run"
             run_dir.mkdir(exist_ok=True)
@@ -750,7 +877,15 @@ class Api:
             code, notes = self._normalize(code, html)
             for note in notes:
                 self._log_line("Correction automatique : " + note + ".")
+            span = licence_span(code)
+            if span:
+                # Même nombre de lignes, pour que les numéros d'erreur restent justes
+                stub = "def licence_ensure(*args, **kwargs):\n    return True\n"
+                missing = code[span[0]:span[1]].count("\n") - stub.count("\n")
+                code = code[:span[0]] + stub + "\n" * max(0, missing) + code[span[1]:]
+                self._log_line("Licence ignorée pour le test (elle reste dans le projet et dans l'EXE).")
             code = code.replace(PLACEHOLDER, repr(html))
+            self._sync_files(app, run_dir)
             try:
                 compile(code, "app.py", "exec")
             except SyntaxError as error:
@@ -820,6 +955,7 @@ class Api:
                     "version_app": self._version_app,
                     "mobile_on": self._mobile is not None,
                     "mobile_clients": self._client_count(),
+                    "incoming": self._incoming_pc,
                 })
         except Exception as exc:
             return fail(exc)
@@ -941,15 +1077,16 @@ class Api:
         try:
             data = self._read_app(name)
             cfg = data["config"]
-            py_text, notes = self._normalize(data["py"], data["html"])
-            html_text = data["html"]
+            html_text = repair_paste(data["html"])
+            py_text, notes = self._normalize(data["py"], html_text)
+            reqs_text = self._detect_libs(py_text, data["reqs"], self._app_dir(name))[0]
             if PLACEHOLDER in py_text and not html_text.strip():
                 html_text = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body></body></html>'
             parts = [
                 marker("NOM"), name,
                 marker("PYTHON"), py_text.rstrip("\n"),
                 marker("HTML"), html_text.rstrip("\n"),
-                marker("BIBLIOTHEQUES"), data["reqs"].strip(),
+                marker("BIBLIOTHEQUES"), reqs_text.strip(),
                 marker("ONEFILE"), "oui" if cfg["onefile"] else "non",
                 marker("WINDOWED"), "oui" if cfg["windowed"] else "non",
                 marker("HIDDEN"), cfg["hidden"],
@@ -973,17 +1110,18 @@ class Api:
             end -= 1
         return "\n".join(lines[start:end])
 
-    def parse_ai(self, text):
+    def parse_ai(self, text, current=""):
+        """Lit une réponse IA. Une réponse partielle est acceptée si l'application visée existe déjà."""
         try:
-            text = strip_block_marks(text)
-            pattern = re.compile(r"^\s*={3,}\s*BEXE\s*:\s*([A-Za-z_]+)\s*={3,}\s*$")
+            text = repair_paste(strip_block_marks(text))
+            pattern = re.compile(r"^\s*={3,}\s*BEXE\s*:\s*([A-Za-zÉÈéè_]+)\s*={3,}\s*$")
             raw = {}
             key = None
             finished = False
             for line in str(text).replace("\r", "").split("\n"):
                 found = pattern.match(line)
                 if found:
-                    key = found.group(1).upper()
+                    key = found.group(1).upper().replace("É", "E").replace("È", "E")
                     if key == "FIN":
                         finished = True
                         break
@@ -997,11 +1135,208 @@ class Api:
             if not finished:
                 raise ValueError("Réponse incomplète (BEXE:FIN absent).")
             result = {name: self._clean_section(lines) for name, lines in raw.items()}
-            if not result.get("PYTHON"):
+            target = result.get("NOM", "").strip()
+            if not NAME_RE.match(target) or ("PYTHON" not in result and target not in self._app_names()):
+                target = str(current)
+            exists = target in self._app_names()
+            if not result.get("PYTHON") and ("PYTHON" in result or not exists):
                 raise ValueError("Le code Python est absent.")
-            result["PYTHON"], notes = self._normalize(result["PYTHON"], result.get("HTML", ""))
+            result["NOM"] = target
+            notes = []
+            if "PYTHON" in result:
+                html = result.get("HTML", self._read_app(target)["html"] if exists else "")
+                result["PYTHON"], notes = self._normalize(result["PYTHON"], html)
             result["_notes"] = notes
             return ok(result)
+        except Exception as exc:
+            return fail(exc)
+
+    def apply_ai(self, name, result):
+        """Applique une réponse : une section absente reste inchangée."""
+        try:
+            if not isinstance(result, dict):
+                raise ValueError("Données invalides.")
+            app = self._app_dir(name)
+            exists = app.is_dir()
+            old = self._read_app(name) if exists else {"py": "", "html": "", "reqs": "", "config": self._clean_config({})}
+            py = str(result.get("PYTHON", old["py"]))
+            span = licence_span(old["py"])
+            if span and licence_span(py) is None:
+                py = self._insert_after_imports(py, old["py"][span[0]:span[1]])
+            cfg = dict(old["config"])
+            for key, field in (("HIDDEN", "hidden"), ("ARGUMENTS", "extra")):
+                if key in result:
+                    cfg[field] = str(result[key])
+            for key, field in (("ONEFILE", "onefile"), ("WINDOWED", "windowed")):
+                if str(result.get(key, "")).strip():
+                    cfg[field] = "oui" in str(result[key]).lower()
+            if exists:
+                self._snapshot(name, force=True)
+            self._write_app(name, py, result.get("HTML", old["html"]), result.get("BIBLIOTHEQUES", old["reqs"]), cfg)
+            return ok(name)
+        except Exception as exc:
+            return fail(exc)
+
+    # ---- Fichiers joints (images, sons, données) : dossier « fichiers » de l'application ----
+
+    def _file_list(self, name) -> list:
+        folder = self._app_dir(name) / "fichiers"
+        if not folder.is_dir():
+            return []
+        found = [{"name": entry.name, "size": entry.stat().st_size} for entry in folder.iterdir() if entry.is_file()]
+        return sorted(found, key=lambda item: item["name"].lower())
+
+    def _save_file(self, name, filename, content) -> str:
+        filename = clean_filename(filename)
+        body = base64.b64decode(str(content))
+        if len(body) > FILE_MAX:
+            raise ValueError("Fichier trop lourd (20 Mo maximum) : " + filename)
+        folder = self._app_dir(name) / "fichiers"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / filename).write_bytes(body)
+        return filename
+
+    def add_file(self, name, filename, content):
+        try:
+            if not self._app_dir(name).is_dir():
+                raise ValueError("Application introuvable : " + str(name))
+            self._save_file(name, filename, content)
+            return ok({"files": self._file_list(name), "version": self._bump(name)})
+        except Exception as exc:
+            return fail(exc)
+
+    def delete_file(self, name, filename):
+        try:
+            target = self._app_dir(name) / "fichiers" / clean_filename(filename)
+            if target.is_file():
+                target.unlink()
+            return ok({"files": self._file_list(name), "version": self._bump(name)})
+        except Exception as exc:
+            return fail(exc)
+
+    def _sync_files(self, app, run_dir) -> None:
+        """Le programme cherche « fichiers » à côté de lui, comme dans l'EXE."""
+        source = app / "fichiers"
+        target = run_dir / "fichiers"
+        wanted = {entry.name: entry for entry in source.iterdir() if entry.is_file()} if source.is_dir() else {}
+        if wanted:
+            target.mkdir(exist_ok=True)
+        if target.is_dir():
+            for entry in target.iterdir():
+                if entry.is_file() and entry.name not in wanted:
+                    entry.unlink()
+        for filename, entry in wanted.items():
+            copy = target / filename
+            info = entry.stat()
+            if not copy.exists() or copy.stat().st_size != info.st_size or copy.stat().st_mtime < info.st_mtime:
+                shutil.copy2(entry, copy)
+
+    # ---- Liaison directe avec Bexe ----
+
+    def _build_link(self, name, origin, limit) -> str:
+        exported = self.export_bexe(name)
+        if not exported["ok"]:
+            raise ValueError(exported["error"])
+        names = [item["name"] for item in self._file_list(name)]
+        data = {"v": 1, "text": exported["data"], "files": [], "missing": names, "studio": str(origin)}
+        folder = self._app_dir(name) / "fichiers"
+        if names and sum(item["size"] for item in self._file_list(name)) < limit:
+            full = dict(data, missing=[], files=[
+                {"name": item, "data": base64.b64encode((folder / item).read_bytes()).decode("ascii")} for item in names
+            ])
+            packed = pack_link(full)
+            if len(packed) <= limit:
+                return BEXE_URL + "#studio=" + packed
+        packed = pack_link(data)
+        if len(packed) > limit:
+            raise ValueError("Projet trop gros pour un lien : utilise « Copier pour Bexe » dans Réglages.")
+        return BEXE_URL + "#studio=" + packed
+
+    def bexe_link(self, name, origin=""):
+        """Lien vers Bexe contenant le projet (téléphone)."""
+        try:
+            return ok(self._build_link(name, origin, LINK_MAX_PHONE))
+        except Exception as exc:
+            return fail(exc)
+
+    def send_to_bexe(self, name):
+        """Ouvre Bexe dans le navigateur du PC. Windows limite la longueur des adresses : on passe par une page locale."""
+        try:
+            url = self._build_link(name, "", LINK_MAX_PC)
+            key = secrets.token_urlsafe(16)
+            self._outgoing = {key: url}
+            if not webbrowser.open("http://127.0.0.1:" + str(PORT) + "/envoi/" + key):
+                raise ValueError("Navigateur introuvable : utilise « Copier pour Bexe » dans Réglages.")
+            return ok(True)
+        except Exception as exc:
+            return fail(exc)
+
+    def _take_outgoing(self, key) -> str:
+        return self._outgoing.pop(key, "")
+
+    def receive_link(self, payload, from_page=False):
+        """Projet reçu de Bexe : gardé en attente, rien n'est écrit avant la confirmation."""
+        try:
+            data = unpack_link(payload)
+            parsed = self.parse_ai(data["text"])
+            if not parsed["ok"]:
+                raise ValueError(parsed["error"])
+            name = parsed["data"]["NOM"]
+            self._app_dir(name)
+            files = [item for item in data.get("files", []) if isinstance(item, dict) and item.get("name")]
+            missing = [str(item) for item in data.get("missing", [])]
+            key = secrets.token_hex(8)
+            self._incoming = {key: {"name": name, "result": parsed["data"], "files": files}}
+            if from_page is True:
+                self._incoming_pc = key
+                threading.Thread(target=self._show_window, daemon=True).start()
+            return ok(self._incoming_info(key, missing))
+        except Exception as exc:
+            return fail(exc)
+
+    def _incoming_info(self, key, missing=None) -> dict:
+        entry = self._incoming[key]
+        if missing is not None:
+            entry["missing"] = missing
+        return {
+            "key": key,
+            "name": entry["name"],
+            "files": len(entry["files"]),
+            "missing": entry["missing"],
+            "exists": entry["name"] in self._app_names(),
+        }
+
+    def _show_window(self) -> None:
+        try:
+            self._window.restore()
+            self._window.on_top = True
+            time.sleep(0.3)
+            self._window.on_top = False
+        except Exception:
+            pass
+
+    def take_incoming(self):
+        key = self._incoming_pc
+        self._incoming_pc = ""
+        if key not in self._incoming:
+            return fail(ValueError("Aucun projet en attente."))
+        return ok(self._incoming_info(key))
+
+    def drop_incoming(self, key):
+        self._incoming.pop(str(key), None)
+        return ok(True)
+
+    def import_incoming(self, key):
+        try:
+            entry = self._incoming.pop(str(key), None)
+            if entry is None:
+                raise ValueError("Ce projet n'est plus en attente : renvoie-le depuis Bexe.")
+            done = self.apply_ai(entry["name"], entry["result"])
+            if not done["ok"]:
+                return done
+            for item in entry["files"]:
+                self._save_file(entry["name"], item["name"], item.get("data", ""))
+            return ok({"name": entry["name"], "missing": entry["missing"]})
         except Exception as exc:
             return fail(exc)
 
@@ -1010,7 +1345,7 @@ class Api:
         lines = [
             "Code actuel de l'application :",
             "=== CODE ACTUEL : PYTHON ===",
-            data["py"].rstrip("\n"),
+            self._without_licence(data["py"]).rstrip("\n"),
             "=== CODE ACTUEL : HTML ===",
             data["html"].rstrip("\n"),
             "=== CODE ACTUEL : BIBLIOTHEQUES ===",
@@ -1022,6 +1357,23 @@ class Api:
             "=== FIN DU CODE ACTUEL ===",
         ]
         return "\n".join(lines)
+
+    def _without_licence(self, py) -> str:
+        span = licence_span(py)
+        return py[:span[0]] + py[span[1]:] if span else py
+
+    def _files_prompt(self, name) -> list:
+        files = self._file_list(name)
+        if not files:
+            return []
+        return [
+            "",
+            "Fichiers joints à l'application (utilise exactement ces noms) :",
+        ] + ["- " + item["name"] for item in files] + [
+            '- Chemin en Python : os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "fichiers", nom)',
+            "- Si l'interface les affiche ou les joue, le serveur http doit servir /fichiers/<nom> (uniquement ces noms, avec le bon Content-Type), et le HTML utilise cette adresse.",
+            "- Ces fichiers sont en lecture seule. S'il faut en modifier un, copie-le d'abord dans %APPDATA%/" + name + " au premier lancement, sans écraser une copie existante.",
+        ]
 
     def _ai_prompt(self, name) -> str:
         lines = [
@@ -1102,21 +1454,26 @@ class Api:
                 else:
                     head.append("Reprends-la telle quelle, sans rien changer.")
                 head.append("")
+                head.append("Réponse partielle autorisée : ne donne QUE les sections BEXE qui changent, chacune COMPLÈTE. Une section absente reste inchangée chez moi. Si tu modifies le Python et qu'il faut une nouvelle bibliothèque, donne aussi BIBLIOTHEQUES (liste complète). Termine toujours par " + marker("FIN") + ".")
+                if licence_span(data["py"]):
+                    head.append("La licence de cette application est gérée par mon outil : n'écris rien pour la licence.")
+                head.append("")
                 head.append(self._current_code(data))
-            return ok("\n".join(head) + "\n\n" + self._ai_prompt(name))
+            return ok("\n".join(head) + "\n\n" + self._ai_prompt(name) + "\n".join(self._files_prompt(name)))
         except Exception as exc:
             return fail(exc)
 
 
-def start_server():
+def start_server(api):
     server = ReusableTCPServer(("127.0.0.1", PORT), QuietHandler)
+    server.api = api
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
 def main():
     api = Api()
-    server = start_server()
+    server = start_server(api)
     try:
         window = webview.create_window(
             title="Bexe Studio",
