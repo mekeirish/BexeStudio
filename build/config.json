@@ -5,7 +5,7 @@
   "web": null,
   "onefile": true,
   "windowed": true,
-  "icon": false,
+  "icon": true,
   "iconFromRepo": false,
   "files": [
     "images.jpeg"
@@ -13,5 +13,5 @@
   "hidden": "webview",
   "extra": "--collect-all webview",
   "bexePage": true,
-  "stamp": 1798820259139
+  "stamp": 1798820546887
 }
