@@ -2,228 +2,441 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bexe Studio</title>
 <style>
 :root {
-  --bg: #0f1115;
-  --panel: #181b22;
-  --panel2: #11141a;
-  --border: #2b3040;
-  --text: #e8eaf0;
-  --muted: #8b93a7;
+  --bg: #0d0f13;
+  --panel: #151820;
+  --panel2: #0a0c10;
+  --line: #262b37;
+  --line2: #343b4c;
+  --text: #e6e9f0;
+  --muted: #8a93a6;
   --accent: #f59e0b;
+  --accent-ink: #1a1100;
   --ok: #22c55e;
   --err: #ef4444;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --con: clamp(90px, 24vh, 300px);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
+  overflow: hidden;
 }
+button, input, select, textarea { font: inherit; color: inherit; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Structure générale : une colonne, seul le contenu central s'étire */
 .app {
   height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-}
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-header h1 { font-size: 18px; color: var(--accent); }
-header p { font-size: 12px; color: var(--muted); }
-.hright { display: flex; align-items: center; gap: 10px; }
-.pill {
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--panel2);
-  color: var(--muted);
-}
-.pill.ready { color: var(--ok); border-color: rgba(34, 197, 94, 0.4); }
-.pill.busy { color: var(--accent); border-color: rgba(245, 158, 11, 0.4); }
-.bar, .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-input[type="text"], select {
-  background: var(--panel2);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 14px;
-  outline: none;
-}
-input[type="text"] { flex: 1; min-width: 160px; }
-input[type="text"]:focus, select:focus, textarea:focus { border-color: var(--accent); }
-select { min-width: 200px; }
-button {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 14px;
-  cursor: pointer;
-}
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
-button.primary { background: var(--accent); color: #1a1100; border-color: var(--accent); font-weight: 600; }
-button.stop { color: var(--err); }
-.tabs { display: flex; gap: 6px; }
-.tab { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.tab.active { background: var(--panel2); border-color: var(--accent); color: var(--accent); }
-main {
-  flex: 1;
-  min-height: 160px;
-  display: flex;
-  flex-direction: column;
-}
-.pane {
-  flex: 1;
-  display: none;
-  flex-direction: column;
+  padding: 10px 12px 10px 12px;
   gap: 8px;
   min-height: 0;
 }
-.pane.active { display: flex; }
+.app > * { flex: none; min-width: 0; }
+.app > main { flex: 1 1 0; min-height: 0; }
+
+/* Barre du haut */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.brand { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+.logo {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-weight: 800;
+}
+.brand b { font-size: 16px; color: var(--accent); letter-spacing: 0.2px; }
+.picker, .tools, .statusbox { display: flex; align-items: center; gap: 6px; }
+.spacer { flex: 1 1 0; }
+select, input[type="text"] {
+  height: 34px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  outline: none;
+}
+select { min-width: 180px; max-width: 260px; }
+input[type="text"] { width: 100%; }
+select:focus, input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+button {
+  height: 34px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 0 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+button.stop { color: var(--err); }
+button.small { height: 28px; padding: 0 10px; font-size: 12px; }
+.pill {
+  height: 28px;
+  display: inline-flex; align-items: center;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 12px;
+}
+button.pill { cursor: pointer; }
+.pill.ready { color: var(--ok); border-color: rgba(34, 197, 94, 0.45); }
+.pill.busy { color: var(--accent); border-color: rgba(245, 158, 11, 0.45); }
+.pill.bad { color: var(--err); border-color: rgba(239, 68, 68, 0.45); }
+.sm { display: none; }
+.break { display: none; }
+
+.newbar { display: flex; gap: 8px; align-items: center; }
+.newbar input { max-width: 420px; }
+
+/* Onglets */
+.tabrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 2px; overflow-x: auto; }
+.tab {
+  height: 36px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 16px;
+  font-size: 14px;
+}
+.tab:hover:not(:disabled) { color: var(--text); border-color: transparent; }
+.tab.active, .tab.active:hover:not(:disabled) { color: var(--accent); border-bottom-color: var(--accent); }
+.savestate { font-size: 12px; color: var(--muted); padding-bottom: 10px; white-space: nowrap; }
+.savestate.dirty { color: var(--accent); }
+
+/* Zone centrale */
+main { display: flex; flex-direction: column; min-height: 0; }
+.pane { display: none; flex: 1 1 0; min-height: 0; }
+.pane.active { display: flex; flex-direction: column; }
 textarea {
-  flex: 1;
+  flex: 1 1 0;
   width: 100%;
   min-height: 0;
   background: var(--panel2);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  font-family: Consolas, "Courier New", monospace;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-family: var(--mono);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
+  tab-size: 4;
   resize: none;
   white-space: pre;
+  overflow: auto;
   outline: none;
 }
-.hint { font-size: 12px; color: var(--muted); }
-.field { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
-.field label, .check { font-size: 12px; color: var(--muted); }
-.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
-#msg { font-size: 13px; color: var(--muted); }
-#msg.err { color: var(--err); }
-#msg.good { color: var(--ok); }
-#consoleBox {
-  height: 160px;
+textarea.prose { font-family: inherit; white-space: pre-wrap; }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.label { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.2px; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 1 1 0; min-height: 0; }
+.card {
+  display: flex; flex-direction: column; gap: 8px;
+  min-height: 0; min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.card h2 { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.step {
+  width: 20px; height: 20px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink);
+  font-size: 12px; font-weight: 800;
+}
+.card .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.scroll { overflow: auto; }
+
+/* Console */
+.splitter { height: 8px; margin: -4px 0; cursor: row-resize; position: relative; touch-action: none; }
+.splitter::after { content: ""; position: absolute; left: 40%; right: 40%; top: 3px; height: 2px; border-radius: 2px; background: var(--line2); }
+.splitter:hover::after { background: var(--accent); }
+.console { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); overflow: hidden; }
+.conhead { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 4px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.conhead button { height: 28px; }
+.conhead .ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.conhead .ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line2); }
+.conhead .title { font-weight: 600; color: var(--text); }
+.run-dot { font-size: 12px; color: var(--ok); }
+.console.collapsed .conbody { display: none; }
+.console.collapsed .conhead { border-bottom: 0; }
+.conbody {
+  height: var(--con);
   overflow: auto;
-  background: #07080b;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-family: Consolas, "Courier New", monospace;
+  padding: 8px 12px;
+  font-family: var(--mono);
   font-size: 12px;
+  line-height: 1.45;
   color: #c9d1e0;
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Pied */
+.foot { display: flex; align-items: center; gap: 8px; }
+.foot .msg { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
+.msg.err { color: var(--err); }
+.msg.good { color: var(--ok); }
+
+/* Fenêtres */
+.overlay {
+  position: fixed; inset: 0; z-index: 20;
+  display: grid; place-items: center;
+  background: rgba(5, 6, 9, 0.72);
+  padding: 16px;
+}
+.modal {
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.modal h2 { font-size: 16px; }
+.modal .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qrbox { display: grid; place-items: center; background: #fff; border-radius: 12px; padding: 10px; width: max-content; max-width: 100%; margin: 0 auto; }
+.qrbox canvas { display: block; width: 220px; height: 220px; image-rendering: pixelated; }
+.mono { font-family: var(--mono); font-size: 13px; word-break: break-all; user-select: all; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.code { font-family: var(--mono); font-size: 20px; letter-spacing: 3px; color: var(--accent); }
+.modal textarea { flex: none; height: 200px; }
+
+@media (max-width: 1000px) {
+  .lg { display: none; }
+  .sm { display: inline; }
+  select { min-width: 140px; }
+}
+
+/* Téléphone et petites fenêtres */
+@media (max-width: 720px) {
+  .app { padding: 8px; gap: 6px; }
+  .top { gap: 8px; padding: 8px; }
+  .brand { order: 1; flex: 1 1 0; }
+  .statusbox { order: 2; }
+  .break { display: block; order: 3; flex: 0 0 100%; height: 0; }
+  .picker { order: 4; flex: 1 1 0; min-width: 0; }
+  .picker select { flex: 1 1 0; min-width: 0; max-width: none; }
+  .tools { order: 5; flex: 0 0 auto; }
+  .spacer { display: none; }
+  .cols { grid-template-columns: 1fr; display: flex; flex-direction: column; overflow: auto; }
+  .card { flex: none; }
+  .card textarea { flex: none; min-height: 170px; }
+  .foot { flex-wrap: wrap; }
+  .foot .msg { order: 5; flex: 1 1 100%; white-space: normal; }
+  select, input[type="text"], textarea { font-size: 16px; }
+  .tab { padding: 0 12px; }
+  .app.con-open > main { display: none; }
+  .app.con-open > .splitter { display: none; }
+  .app.con-open > .console { flex: 1 1 0; min-height: 0; }
+  .app.con-open .conbody { height: auto; flex: 1 1 0; min-height: 0; }
+}
+@media (max-height: 560px) {
+  .conbody { height: 90px; }
+}
+body.remote .desk-only { display: none !important; }
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div>
-      <h1>Bexe Studio</h1>
-      <p id="info">Chargement...</p>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="logo">B</span><b>Bexe Studio</b></div>
+    <div class="picker">
+      <select id="appSelect" aria-label="Application"></select>
+      <button id="newToggle" type="button">+ Nouvelle</button>
     </div>
-    <div class="hright">
-      <span id="envPill" class="pill">Python portable : ...</span>
-      <button id="prepareBtn" class="primary" hidden>Préparer Python</button>
+    <div class="tools">
+      <button id="folderBtn" class="desk-only" type="button">Dossier</button>
+      <button id="undoBtn" type="button"><span class="lg">Version p</span><span class="sm">P</span>récédente</button>
     </div>
+    <div class="spacer"></div>
+    <div class="statusbox">
+      <button id="prepareBtn" class="primary small" type="button" hidden>Préparer Python</button>
+      <span id="envPill" class="pill">Python : ...</span>
+      <button id="mobilePill" class="pill" type="button">Mobile</button>
+    </div>
+    <div class="break"></div>
   </header>
 
-  <section class="bar">
-    <select id="appSelect"></select>
-    <input type="text" id="newName" placeholder="Nom d'une nouvelle application (lettres, chiffres, - ou _)">
-    <button id="newBtn">Créer</button>
-    <button id="folderBtn">Ouvrir le dossier</button>
-    <button id="undoBtn">Version précédente</button>
-  </section>
+  <div class="newbar" id="newBar" hidden>
+    <input type="text" id="newName" placeholder="Nom de l'application (lettres, chiffres, - ou _)" aria-label="Nom de la nouvelle application" autocomplete="off">
+    <button id="newBtn" class="primary" type="button">Créer</button>
+    <button id="newCancel" type="button">Annuler</button>
+  </div>
 
-  <nav class="tabs">
-    <button class="tab active" data-tab="py">Python</button>
-    <button class="tab" data-tab="html">HTML</button>
-    <button class="tab" data-tab="reqs">Bibliothèques</button>
-    <button class="tab" data-tab="opts">Options</button>
-    <button class="tab" data-tab="ai">IA</button>
+  <nav class="tabrow">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="py" type="button">Python</button>
+      <button class="tab" data-tab="html" type="button">HTML</button>
+      <button class="tab" data-tab="set" type="button">Réglages</button>
+      <button class="tab" data-tab="ai" type="button">IA</button>
+    </div>
+    <span id="saveState" class="savestate">Enregistré</span>
   </nav>
 
   <main>
     <div class="pane active" id="pane-py">
-      <textarea id="pyText" spellcheck="false"></textarea>
-      <p class="hint">La ligne HTML_PAGE = &#123;&#123;HTML_PAGE&#125;&#125; est remplacée par le contenu de l'onglet HTML au lancement.</p>
+      <textarea id="pyText" spellcheck="false" aria-label="Code Python"></textarea>
     </div>
+
     <div class="pane" id="pane-html">
-      <textarea id="htmlText" spellcheck="false"></textarea>
+      <textarea id="htmlText" spellcheck="false" aria-label="Code HTML"></textarea>
     </div>
-    <div class="pane" id="pane-reqs">
-      <textarea id="reqsText" spellcheck="false"></textarea>
-      <p class="hint">Un paquet pip par ligne. Les nouveaux paquets sont installés automatiquement au prochain lancement.</p>
-    </div>
-    <div class="pane" id="pane-opts">
-      <p class="hint">Ces options servent seulement quand tu exportes le projet vers Bexe pour en faire un vrai .exe.</p>
-      <div class="field">
-        <label for="hiddenInput">Hidden imports (séparés par des virgules)</label>
-        <input type="text" id="hiddenInput">
+
+    <div class="pane" id="pane-set">
+      <div class="cols">
+        <div class="card">
+          <h2>Bibliothèques (pip)</h2>
+          <textarea id="reqsText" spellcheck="false" aria-label="Bibliothèques"></textarea>
+          <p class="hint">Un paquet par ligne. Les modules importés dans le Python sont détectés et ajoutés seuls ; l'installation se fait au lancement.</p>
+        </div>
+        <div class="card scroll">
+          <h2>Export vers Bexe (.exe)</h2>
+          <p class="hint">Ces options servent seulement quand tu copies le projet pour Bexe.</p>
+          <div class="field">
+            <label class="label" for="hiddenInput">Imports cachés (séparés par des virgules)</label>
+            <input type="text" id="hiddenInput" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="label" for="extraInput">Arguments PyInstaller en plus</label>
+            <input type="text" id="extraInput" autocomplete="off">
+          </div>
+          <label class="check"><input type="checkbox" id="onefileChk" checked> Un seul fichier (--onefile)</label>
+          <label class="check"><input type="checkbox" id="windowedChk" checked> Sans console (--windowed)</label>
+          <p class="hint" id="dataInfo"></p>
+        </div>
       </div>
-      <div class="field">
-        <label for="extraInput">Arguments PyInstaller en plus</label>
-        <input type="text" id="extraInput">
-      </div>
-      <label class="check"><input type="checkbox" id="onefileChk" checked> Un seul fichier (--onefile)</label>
-      <label class="check"><input type="checkbox" id="windowedChk" checked> Sans console (--windowed)</label>
     </div>
+
     <div class="pane" id="pane-ai">
-      <label class="hint" for="changeText">Ce que je veux (nouvelle application) ou ce que je veux changer (application existante)</label>
-      <textarea id="changeText" spellcheck="false" style="flex: 0 0 90px; white-space: pre-wrap; font-family: inherit"></textarea>
-      <div class="actions">
-        <button id="askBtn" class="primary">Demande IA</button>
-        <span class="hint">Copie la demande : colle-la à ton IA.</span>
-      </div>
-      <label class="hint" for="aiText">Réponse de l'IA (format BEXE)</label>
-      <textarea id="aiText" spellcheck="false" placeholder="Colle ici toute la réponse de l'IA, puis clique sur Remplir"></textarea>
-      <div class="actions">
-        <button id="aiApplyBtn" class="primary">Remplir depuis la réponse</button>
+      <div class="cols">
+        <div class="card">
+          <h2><span class="step">1</span> Demande</h2>
+          <label class="label" for="changeText">Ce que tu veux (nouvelle application) ou ce que tu veux changer</label>
+          <textarea id="changeText" class="prose" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="askBtn" class="primary" type="button">Copier la demande</button>
+            <span class="hint">Colle-la à ton IA. Le code actuel y est joint.</span>
+          </div>
+        </div>
+        <div class="card">
+          <h2><span class="step">2</span> Réponse</h2>
+          <label class="label" for="aiText">Réponse de l'IA (format BEXE)</label>
+          <textarea id="aiText" spellcheck="false" placeholder="Colle ici la réponse de l'IA"></textarea>
+          <div class="row">
+            <button id="aiApplyBtn" class="primary" type="button">Appliquer la réponse</button>
+            <span class="hint">Zone vide : la réponse est lue dans le presse-papiers.</span>
+          </div>
+        </div>
       </div>
     </div>
   </main>
 
-  <section class="actions">
-    <button id="saveBtn">Enregistrer</button>
-    <button id="runBtn" class="primary" disabled>Lancer</button>
-    <button id="stopBtn" class="stop" disabled>Arrêter</button>
-    <button id="askTopBtn">Demande IA</button>
-    <button id="replyTopBtn">Réponse IA</button>
-    <button id="exportBtn">Copier pour Bexe (créer l'EXE)</button>
-    <span id="msg"></span>
+  <div class="splitter" id="splitter" title="Glisse pour agrandir la console"></div>
+  <section class="console" id="consoleWrap">
+    <div class="conhead">
+      <button id="conToggle" class="ghost title" type="button" aria-expanded="true">&#9662; Console</button>
+      <span id="runState" class="run-dot" hidden>&#9679; En cours</span>
+      <div class="spacer"></div>
+      <button id="copyConsoleBtn" class="ghost" type="button">Copier</button>
+      <button id="clearConsoleBtn" class="ghost" type="button">Effacer</button>
+    </div>
+    <pre class="conbody" id="consoleBox"></pre>
   </section>
 
-  <section class="actions">
-    <button id="copyConsoleBtn">Copier la console</button>
-  </section>
-  <pre id="consoleBox"></pre>
+  <footer class="foot">
+    <button id="runBtn" class="primary" type="button" disabled>&#9654; Lancer</button>
+    <button id="stopBtn" class="stop" type="button" disabled>&#9632; Arrêter</button>
+    <span id="msg" class="msg" role="status"></span>
+    <button id="exportBtn" type="button">Copier pour Bexe</button>
+  </footer>
 </div>
 
+<div class="overlay" id="mobileModal" hidden>
+  <div class="modal" role="dialog" aria-labelledby="mobileTitle">
+    <h2 id="mobileTitle">Accès mobile</h2>
+    <p class="hint" id="mobileIntro">Pilote Bexe Studio depuis ton téléphone : écrire, lancer, voir la console, copier pour Bexe. Tout s'exécute sur ce PC.</p>
+    <div id="mobileOff" class="row">
+      <button id="mobileOn" class="primary" type="button">Activer l'accès mobile</button>
+    </div>
+    <div id="mobileOnBox" hidden>
+      <div class="qrbox"><canvas id="qrCanvas" width="10" height="10"></canvas></div>
+      <div class="field" style="margin-top:12px">
+        <span class="label">Adresse (même Wi-Fi que le PC)</span>
+        <div class="mono" id="mobileUrl"></div>
+      </div>
+      <div class="field" id="mobileIpRow" style="margin-top:8px" hidden>
+        <label class="label" for="mobileIp">Autre adresse du PC</label>
+        <select id="mobileIp"></select>
+      </div>
+      <div class="field" style="margin-top:8px">
+        <span class="label">Code d'accès (déjà dans le QR)</span>
+        <div class="code" id="mobileCode"></div>
+      </div>
+      <p class="hint" style="margin-top:8px" id="mobileClients"></p>
+      <p class="hint">Scanne le QR avec l'appareil photo du téléphone. Au premier démarrage, Windows peut demander d'autoriser le réseau : choisis Réseaux privés. L'accès se coupe quand tu fermes Studio.</p>
+      <div class="row" style="margin-top:8px">
+        <button id="mobileCopy" type="button">Copier l'adresse</button>
+        <button id="mobileRegen" type="button">Nouveau code</button>
+        <button id="mobileOff2" class="stop" type="button">Désactiver</button>
+      </div>
+    </div>
+    <div class="row"><button id="mobileClose" type="button">Fermer</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="copyModal" hidden>
+  <div class="modal" role="dialog" aria-labelledby="copyTitle">
+    <h2 id="copyTitle">Copie manuelle</h2>
+    <p class="hint">Le navigateur refuse la copie automatique. Le texte est sélectionné : copie-le avec le menu du téléphone ou Ctrl+C.</p>
+    <textarea id="copyArea" readonly spellcheck="false"></textarea>
+    <div class="row"><button id="copyClose" class="primary" type="button">Fermer</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="connectModal" hidden>
+  <div class="modal" role="dialog" aria-labelledby="connectTitle">
+    <h2 id="connectTitle">Connexion au PC</h2>
+    <p class="hint" id="connectHint">Entre le code d'accès affiché dans Bexe Studio sur le PC (bouton Mobile), ou scanne de nouveau le QR.</p>
+    <input type="text" id="connectCode" placeholder="Code d'accès" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code d'accès">
+    <div class="row"><button id="connectBtn" class="primary" type="button">Connecter</button></div>
+  </div>
+</div>
 <script>
 const NL = String.fromCharCode(10);
 const NAME_OK = /^[A-Za-z0-9_-]{1,40}$/;
+const REMOTE = window.BEXE_REMOTE === true;
 const state = {
   ready: false,
   starting: false,
@@ -233,7 +446,15 @@ const state = {
   next: 0,
   polling: false,
   timer: null,
-  saveTimer: null
+  saveTimer: null,
+  version: 0,
+  dirty: false,
+  gen: 0,
+  loading: false,
+  token: "",
+  offline: false,
+  mobile: null,
+  mobileIp: ""
 };
 
 function $(id) {
@@ -243,11 +464,63 @@ function $(id) {
 function setMsg(text, kind) {
   const box = $("msg");
   box.textContent = text;
-  box.className = kind ? kind : "";
+  box.title = text;
+  box.className = "msg" + (kind ? " " + kind : "");
+}
+
+/* ---------- Liaison avec Python : pywebview sur le PC, /rpc sur le téléphone ---------- */
+
+function readToken() {
+  try {
+    return localStorage.getItem("bexe_studio_token") ? localStorage.getItem("bexe_studio_token") : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function storeToken(value) {
+  try {
+    localStorage.setItem("bexe_studio_token", value);
+  } catch (e) {
+    /* stockage indisponible : le code sera redemandé */
+  }
+}
+
+async function call(name, args) {
+  if (!REMOTE) {
+    return await window.pywebview.api[name](...args);
+  }
+  let resp;
+  try {
+    resp = await fetch("/rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Bexe-Token": state.token },
+      body: JSON.stringify({ name: name, args: args })
+    });
+  } catch (e) {
+    const err = new Error("Le PC ne répond pas. Vérifie que Bexe Studio est ouvert et que l'accès mobile est activé.");
+    err.offline = true;
+    throw err;
+  }
+  const res = await resp.json();
+  if (res && res.auth === false) {
+    const err = new Error(res.error ? res.error : "Code refusé.");
+    err.auth = true;
+    throw err;
+  }
+  return res;
 }
 
 async function api(name, ...args) {
-  const res = await window.pywebview.api[name](...args);
+  let res;
+  try {
+    res = await call(name, args);
+  } catch (e) {
+    if (e && e.auth) {
+      showConnect(e.message);
+    }
+    throw e;
+  }
   if (!res) {
     throw new Error("Réponse vide : " + name);
   }
@@ -256,6 +529,8 @@ async function api(name, ...args) {
   }
   return res.data;
 }
+
+/* ---------- Données du projet ---------- */
 
 function collect() {
   return {
@@ -279,6 +554,15 @@ function fill(data) {
   $("extraInput").value = data.config.extra;
   $("onefileChk").checked = data.config.onefile;
   $("windowedChk").checked = data.config.windowed;
+  state.version = data.version;
+  state.dirty = false;
+  showSave();
+}
+
+function showSave() {
+  const box = $("saveState");
+  box.textContent = state.dirty ? "Modifications..." : "Enregistré";
+  box.className = "savestate" + (state.dirty ? " dirty" : "");
 }
 
 function refreshApps(names, current) {
@@ -295,20 +579,51 @@ function refreshApps(names, current) {
 }
 
 async function loadApp(name) {
-  const data = await api("load_app", name);
-  state.app = name;
-  fill(data);
-  $("appSelect").value = name;
+  state.loading = true;
+  try {
+    const data = await api("load_app", name);
+    state.app = name;
+    fill(data);
+    $("appSelect").value = name;
+  } finally {
+    state.loading = false;
+  }
 }
 
 async function saveCurrent() {
   if (!state.app) {
     return;
   }
-  await api("save_app", state.app, collect());
+  if (state.saveTimer) {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = null;
+  }
+  const gen = state.gen;
+  const res = await api("save_app", state.app, collect());
+  state.version = res.version;
+  if (gen === state.gen) {
+    state.dirty = false;
+  }
+  showSave();
+}
+
+function scheduleSave() {
+  state.gen += 1;
+  state.dirty = true;
+  showSave();
+  if (state.saveTimer) {
+    clearTimeout(state.saveTimer);
+  }
+  state.saveTimer = setTimeout(() => {
+    state.saveTimer = null;
+    saveCurrent().catch(() => {});
+  }, 1500);
 }
 
 function showTab(id) {
+  if (window.innerWidth <= 720 && !$("consoleWrap").classList.contains("collapsed")) {
+    setConsole(false);
+  }
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.tab === id);
   });
@@ -317,33 +632,67 @@ function showTab(id) {
   });
 }
 
+/* ---------- Presse-papiers ---------- */
+
+function openCopyDialog(text) {
+  const area = $("copyArea");
+  area.value = text;
+  $("copyModal").hidden = false;
+  area.focus();
+  area.select();
+}
+
 async function copyText(text) {
   try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch (e) {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    let done = false;
-    try {
-      done = document.execCommand("copy");
-    } catch (e2) {
-      done = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
     }
-    document.body.removeChild(ta);
-    return done;
+  } catch (e) {
+    /* on tente la méthode de secours */
   }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let done = false;
+  try {
+    done = document.execCommand("copy");
+  } catch (e2) {
+    done = false;
+  }
+  document.body.removeChild(ta);
+  if (!done) {
+    openCopyDialog(text);
+  }
+  return done;
+}
+
+async function readClipboard() {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      return await navigator.clipboard.readText();
+    }
+  } catch (e) {
+    return "";
+  }
+  return "";
 }
 
 async function guarded(action) {
   try {
     await action();
   } catch (e) {
+    if (e && e.auth) {
+      return;
+    }
     setMsg(e && e.message ? e.message : String(e), "err");
   }
 }
+
+/* ---------- Actions ---------- */
 
 async function onSelectApp() {
   const wanted = $("appSelect").value;
@@ -353,6 +702,15 @@ async function onSelectApp() {
   await saveCurrent();
   await loadApp(wanted);
   setMsg("", "");
+}
+
+function toggleNew(open) {
+  $("newBar").hidden = !open;
+  if (open) {
+    $("newName").focus();
+  } else {
+    $("newName").value = "";
+  }
 }
 
 async function onNew() {
@@ -366,19 +724,15 @@ async function onNew() {
   const s = await api("get_state");
   refreshApps(s.apps, name);
   await loadApp(name);
-  $("newName").value = "";
+  toggleNew(false);
   showTab("py");
   setMsg("Application créée : " + name, "good");
-}
-
-async function onSave() {
-  await saveCurrent();
-  setMsg("Enregistré.", "good");
 }
 
 async function onRun() {
   await saveCurrent();
   const r = await api("run_app", state.app);
+  state.version = r.version;
   if (r.reqs !== $("reqsText").value) {
     $("reqsText").value = r.reqs;
   }
@@ -387,23 +741,16 @@ async function onRun() {
   } else {
     setMsg("Lancement...", "");
   }
+  if (window.innerWidth <= 720) {
+    setConsole(true);
+  }
 }
 
 async function onUndo() {
   await saveCurrent();
   const data = await api("undo_app", state.app);
   fill(data);
-  setMsg("Version précédente restaurée. Clique encore pour revenir à la version d'avant.", "good");
-}
-
-function scheduleSave() {
-  if (state.saveTimer) {
-    clearTimeout(state.saveTimer);
-  }
-  state.saveTimer = setTimeout(() => {
-    state.saveTimer = null;
-    saveCurrent().catch(() => {});
-  }, 1500);
+  setMsg("Version précédente restaurée. Clique encore pour revenir à celle d'avant.", "good");
 }
 
 async function onStop() {
@@ -417,12 +764,8 @@ async function onExport() {
   if (copied) {
     setMsg("Copié. Ouvre Bexe, touche Réponse IA, puis Créer l'EXE.", "good");
   } else {
-    setMsg("Copie impossible.", "err");
+    setMsg("Copie manuelle : le texte est affiché.", "");
   }
-}
-
-async function onApplyAI() {
-  await applyAI($("aiText").value);
 }
 
 async function onAsk() {
@@ -432,24 +775,18 @@ async function onAsk() {
   if (copied) {
     setMsg("Demande copiée. Colle-la à ton IA.", "good");
   } else {
-    $("aiText").value = text;
-    showTab("ai");
-    $("aiText").select();
-    setMsg("Copie automatique impossible : copie le texte affiché.", "err");
+    setMsg("Copie manuelle : le texte est affiché.", "");
   }
 }
 
-async function onReply() {
-  let text = "";
-  try {
-    text = await navigator.clipboard.readText();
-  } catch (e) {
-    text = "";
+async function onApplyAI() {
+  let text = $("aiText").value;
+  if (!text.trim()) {
+    text = await readClipboard();
   }
   if (!text.trim()) {
-    showTab("ai");
     $("aiText").focus();
-    setMsg("Lecture du presse-papiers impossible : colle la réponse dans l'onglet IA.", "");
+    setMsg("Colle d'abord la réponse de l'IA dans la zone, puis clique sur Appliquer.", "");
     return;
   }
   await applyAI(text);
@@ -462,11 +799,12 @@ async function onCopyConsole() {
     return;
   }
   const copied = await copyText(text);
-  if (copied) {
-    setMsg("Console copiée.", "good");
-  } else {
-    setMsg("Copie impossible.", "err");
-  }
+  setMsg(copied ? "Console copiée." : "Copie manuelle : le texte est affiché.", copied ? "good" : "");
+}
+
+function onClearConsole() {
+  $("consoleBox").textContent = "";
+  setMsg("Console effacée.", "");
 }
 
 async function onFolder() {
@@ -476,6 +814,7 @@ async function onFolder() {
 async function onPrepare() {
   await api("prepare_python");
   setMsg("Préparation de Python...", "");
+  setConsole(true);
 }
 
 async function applyAI(text) {
@@ -516,10 +855,43 @@ async function applyAI(text) {
   showTab("py");
   const notes = r._notes ? r._notes : [];
   if (notes.length > 0) {
-    setMsg("Champs remplis pour " + target + ". Corrections automatiques : " + notes.join(" ; ") + ".", "good");
+    setMsg("Projet " + target + " rempli. " + notes.length + " correction(s) automatique(s) : " + notes.join(" ; ") + ".", "good");
   } else {
-    setMsg("Champs remplis pour " + target + ". Clique sur Lancer.", "good");
+    setMsg("Projet " + target + " rempli. Clique sur Lancer.", "good");
   }
+}
+
+/* ---------- Console ---------- */
+
+function setConsole(open) {
+  const wrap = $("consoleWrap");
+  wrap.classList.toggle("collapsed", !open);
+  $("app").classList.toggle("con-open", open);
+  $("conToggle").innerHTML = (open ? "&#9662; " : "&#9656; ") + "Console";
+  $("conToggle").setAttribute("aria-expanded", open ? "true" : "false");
+  $("splitter").hidden = !open;
+}
+
+function initSplitter() {
+  const bar = $("splitter");
+  let startY = 0;
+  let startH = 0;
+  const move = (event) => {
+    const max = Math.floor(window.innerHeight * 0.7);
+    const height = Math.max(60, Math.min(max, startH + (startY - event.clientY)));
+    document.documentElement.style.setProperty("--con", height + "px");
+  };
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", stop);
+  };
+  bar.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    startY = event.clientY;
+    startH = $("consoleBox").getBoundingClientRect().height;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  });
 }
 
 function applyEnv(d) {
@@ -527,18 +899,28 @@ function applyEnv(d) {
   const busy = Boolean(d.env_busy);
   const pill = $("envPill");
   if (busy) {
-    pill.textContent = "Python portable : préparation...";
+    pill.textContent = "Python : préparation...";
     pill.className = "pill busy";
   } else if (d.env_ready) {
-    pill.textContent = "Python portable : prêt";
+    pill.textContent = "Python : prêt";
     pill.className = "pill ready";
   } else {
-    pill.textContent = "Python portable : absent";
-    pill.className = "pill";
+    pill.textContent = "Python : absent";
+    pill.className = "pill bad";
   }
   $("prepareBtn").hidden = d.env_ready ? true : busy;
   $("runBtn").disabled = running ? true : busy ? true : !d.env_ready;
   $("stopBtn").disabled = !running;
+  $("runState").hidden = !running;
+  if (REMOTE) {
+    $("mobilePill").textContent = "Relié au PC";
+    $("mobilePill").className = "pill ready";
+  } else {
+    const on = Boolean(d.mobile_on);
+    const count = d.mobile_clients ? d.mobile_clients : 0;
+    $("mobilePill").textContent = on ? (count > 0 ? "Mobile : " + count + " connecté" : "Mobile : activé") : "Mobile";
+    $("mobilePill").className = "pill" + (on ? " ready" : "");
+  }
 }
 
 async function poll() {
@@ -554,21 +936,486 @@ async function poll() {
       state.epoch = d.epoch;
     }
     if (d.lines.length > 0) {
+      const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
       box.textContent += d.lines.join(NL) + NL;
-      box.scrollTop = box.scrollHeight;
+      if (stick) {
+        box.scrollTop = box.scrollHeight;
+      }
     }
     state.next = d.next;
+    if (state.offline) {
+      state.offline = false;
+      setMsg("Reconnecté au PC.", "good");
+    }
     applyEnv(d);
+    if (!state.dirty && !state.loading && d.version_app === state.app && d.version !== state.version) {
+      await loadApp(state.app);
+      setMsg("Projet mis à jour depuis l'autre appareil.", "good");
+    }
+    if (!$("mobileModal").hidden) {
+      refreshMobileClients(d);
+    }
   } catch (e) {
-    state.polling = false;
+    if (REMOTE && e && e.offline) {
+      state.offline = true;
+      $("mobilePill").textContent = "PC injoignable";
+      $("mobilePill").className = "pill bad";
+    }
   }
   state.polling = false;
 }
 
+/* ---------- Mode mobile (fenêtre du PC) ---------- */
+
+function mobileUrl(info) {
+  const ip = state.mobileIp ? state.mobileIp : (info.ips.length > 0 ? info.ips[0] : "");
+  if (!ip) {
+    return "";
+  }
+  return "http://" + ip + ":" + info.port + "/#" + info.token;
+}
+
+function renderMobile(info) {
+  state.mobile = info;
+  $("mobileOff").hidden = info.on;
+  $("mobileOnBox").hidden = !info.on;
+  $("mobileIntro").hidden = info.on;
+  if (!info.on) {
+    return;
+  }
+  if (info.ips.indexOf(state.mobileIp) < 0) {
+    state.mobileIp = info.ips.length > 0 ? info.ips[0] : "";
+  }
+  const select = $("mobileIp");
+  select.innerHTML = "";
+  info.ips.forEach((ip) => {
+    const option = document.createElement("option");
+    option.value = ip;
+    option.textContent = ip;
+    select.appendChild(option);
+  });
+  select.value = state.mobileIp;
+  $("mobileIpRow").hidden = info.ips.length < 2;
+  $("mobileCode").textContent = info.token;
+  const url = mobileUrl(info);
+  if (!url) {
+    $("mobileUrl").textContent = "Aucune adresse réseau trouvée : connecte le PC au Wi-Fi.";
+    drawQr($("qrCanvas"), "");
+  } else {
+    $("mobileUrl").textContent = url;
+    drawQr($("qrCanvas"), url);
+  }
+  $("mobileClients").textContent = info.clients > 0 ? "Téléphone connecté : " + info.clients : "Aucun téléphone connecté pour le moment.";
+}
+
+function refreshMobileClients(d) {
+  const count = d.mobile_clients ? d.mobile_clients : 0;
+  $("mobileClients").textContent = count > 0 ? "Téléphone connecté : " + count : "Aucun téléphone connecté pour le moment.";
+}
+
+async function openMobile() {
+  if (REMOTE) {
+    return;
+  }
+  const info = await api("mobile_info");
+  renderMobile(info);
+  $("mobileModal").hidden = false;
+}
+
+async function mobileAction(name) {
+  const info = await api(name);
+  renderMobile(info);
+  await poll();
+}
+
+async function onMobileCopy() {
+  const url = state.mobile ? mobileUrl(state.mobile) : "";
+  if (!url) {
+    return;
+  }
+  const copied = await copyText(url);
+  setMsg(copied ? "Adresse copiée." : "Copie manuelle : le texte est affiché.", copied ? "good" : "");
+}
+
+/* ---------- Connexion du téléphone ---------- */
+
+function showConnect(message) {
+  $("connectHint").textContent = message
+    ? message + " Entre le code affiché dans Bexe Studio sur le PC (bouton Mobile)."
+    : "Entre le code d'accès affiché dans Bexe Studio sur le PC (bouton Mobile), ou scanne de nouveau le QR.";
+  $("connectModal").hidden = false;
+  $("connectCode").focus();
+}
+
+async function onConnect() {
+  const code = $("connectCode").value.trim().toLowerCase();
+  if (!code) {
+    return;
+  }
+  state.token = code;
+  storeToken(code);
+  $("connectModal").hidden = true;
+  state.starting = false;
+  await init();
+}
+
+/* ---------- QR code (octets, niveau de correction L, versions 1 à 10) ---------- */
+
+const QR_ECC = [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18];
+const QR_BLOCKS = [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4];
+
+function qrRawModules(ver) {
+  let result = (16 * ver + 128) * ver + 64;
+  if (ver >= 2) {
+    const align = Math.floor(ver / 7) + 2;
+    result -= (25 * align - 10) * align - 55;
+    if (ver >= 7) {
+      result -= 36;
+    }
+  }
+  return result;
+}
+
+function gfMultiply(x, y) {
+  let z = 0;
+  for (let i = 7; i >= 0; i--) {
+    z = (z << 1) ^ ((z >>> 7) * 0x11d);
+    z ^= ((y >>> i) & 1) * x;
+  }
+  return z;
+}
+
+function rsDivisor(degree) {
+  const result = [];
+  for (let i = 0; i < degree - 1; i++) {
+    result.push(0);
+  }
+  result.push(1);
+  let root = 1;
+  for (let i = 0; i < degree; i++) {
+    for (let j = 0; j < result.length; j++) {
+      result[j] = gfMultiply(result[j], root);
+      if (j + 1 < result.length) {
+        result[j] ^= result[j + 1];
+      }
+    }
+    root = gfMultiply(root, 2);
+  }
+  return result;
+}
+
+function rsRemainder(data, divisor) {
+  const result = divisor.map(() => 0);
+  data.forEach((b) => {
+    const factor = b ^ result.shift();
+    result.push(0);
+    divisor.forEach((coef, i) => {
+      result[i] ^= gfMultiply(coef, factor);
+    });
+  });
+  return result;
+}
+
+function qrPenalty(m, size) {
+  let score = 0;
+  const lines = [];
+  for (let y = 0; y < size; y++) {
+    lines.push(m[y].map((v) => (v ? "1" : "0")).join(""));
+  }
+  for (let x = 0; x < size; x++) {
+    let s = "";
+    for (let y = 0; y < size; y++) {
+      s += m[y][x] ? "1" : "0";
+    }
+    lines.push(s);
+  }
+  lines.forEach((s) => {
+    let run = 1;
+    for (let i = 1; i <= s.length; i++) {
+      if (i < s.length && s[i] === s[i - 1]) {
+        run += 1;
+      } else {
+        if (run >= 5) {
+          score += run - 2;
+        }
+        run = 1;
+      }
+    }
+    ["10111010000", "00001011101"].forEach((pattern) => {
+      let at = s.indexOf(pattern);
+      while (at >= 0) {
+        score += 40;
+        at = s.indexOf(pattern, at + 1);
+      }
+    });
+  });
+  for (let y = 0; y < size - 1; y++) {
+    for (let x = 0; x < size - 1; x++) {
+      const c = m[y][x];
+      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) {
+        score += 3;
+      }
+    }
+  }
+  let dark = 0;
+  m.forEach((row) => row.forEach((v) => { dark += v ? 1 : 0; }));
+  const total = size * size;
+  score += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
+  return score;
+}
+
+function qrMatrix(text) {
+  const bytes = Array.from(new TextEncoder().encode(text));
+  let ver = 1;
+  for (; ver <= 10; ver++) {
+    const cap = Math.floor(qrRawModules(ver) / 8) - QR_ECC[ver] * QR_BLOCKS[ver];
+    if (4 + (ver < 10 ? 8 : 16) + bytes.length * 8 <= cap * 8) {
+      break;
+    }
+  }
+  if (ver > 10) {
+    return null;
+  }
+  const size = ver * 4 + 17;
+  const dataCw = Math.floor(qrRawModules(ver) / 8) - QR_ECC[ver] * QR_BLOCKS[ver];
+
+  const bits = [];
+  const push = (val, len) => {
+    for (let i = len - 1; i >= 0; i--) {
+      bits.push((val >>> i) & 1);
+    }
+  };
+  push(4, 4);
+  push(bytes.length, ver < 10 ? 8 : 16);
+  bytes.forEach((b) => push(b, 8));
+  push(0, Math.min(4, dataCw * 8 - bits.length));
+  while (bits.length % 8 !== 0) {
+    bits.push(0);
+  }
+  for (let pad = 0xec; bits.length < dataCw * 8; pad = pad === 0xec ? 0x11 : 0xec) {
+    push(pad, 8);
+  }
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let k = 0; k < 8; k++) {
+      v = v * 2 + bits[i + k];
+    }
+    data.push(v);
+  }
+
+  const blocks = QR_BLOCKS[ver];
+  const eccLen = QR_ECC[ver];
+  const raw = Math.floor(qrRawModules(ver) / 8);
+  const shortBlocks = blocks - (raw % blocks);
+  const shortLen = Math.floor(raw / blocks);
+  const divisor = rsDivisor(eccLen);
+  const parts = [];
+  let k = 0;
+  for (let i = 0; i < blocks; i++) {
+    const dat = data.slice(k, k + shortLen - eccLen + (i < shortBlocks ? 0 : 1));
+    k += dat.length;
+    const ecc = rsRemainder(dat, divisor);
+    if (i < shortBlocks) {
+      dat.push(0);
+    }
+    parts.push(dat.concat(ecc));
+  }
+  const all = [];
+  for (let i = 0; i < parts[0].length; i++) {
+    parts.forEach((part, j) => {
+      if (j >= shortBlocks ? true : i !== shortLen - eccLen) {
+        all.push(part[i]);
+      }
+    });
+  }
+
+  const modules = [];
+  const fn = [];
+  for (let y = 0; y < size; y++) {
+    modules.push(new Array(size).fill(false));
+    fn.push(new Array(size).fill(false));
+  }
+  const setFn = (x, y, dark) => {
+    modules[y][x] = dark;
+    fn[y][x] = true;
+  };
+  for (let i = 0; i < size; i++) {
+    setFn(6, i, i % 2 === 0);
+    setFn(i, 6, i % 2 === 0);
+  }
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        const xx = cx + dx;
+        const yy = cy + dy;
+        if (xx >= 0 && xx < size && yy >= 0 && yy < size) {
+          setFn(xx, yy, dist !== 2 && dist !== 4);
+        }
+      }
+    }
+  };
+  finder(3, 3);
+  finder(size - 4, 3);
+  finder(3, size - 4);
+  const positions = [];
+  if (ver > 1) {
+    const count = Math.floor(ver / 7) + 2;
+    const step = Math.ceil((ver * 4 + 4) / (count * 2 - 2)) * 2;
+    positions.push(6);
+    for (let pos = size - 7; positions.length < count; pos -= step) {
+      positions.splice(1, 0, pos);
+    }
+  }
+  positions.forEach((py, i) => {
+    positions.forEach((px, j) => {
+      const last = positions.length - 1;
+      const corner = i === 0 ? (j === 0 ? true : j === last) : (i === last ? j === 0 : false);
+      if (!corner) {
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            setFn(px + dx, py + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+          }
+        }
+      }
+    });
+  });
+  const drawFormat = (m, mask) => {
+    const formatData = 8 + mask;
+    let rem = formatData;
+    for (let i = 0; i < 10; i++) {
+      rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    }
+    const fbits = ((formatData << 10) + rem) ^ 0x5412;
+    const bit = (i) => ((fbits >>> i) & 1) !== 0;
+    const put = (x, y, dark) => {
+      m[y][x] = dark;
+      fn[y][x] = true;
+    };
+    for (let i = 0; i <= 5; i++) {
+      put(8, i, bit(i));
+    }
+    put(8, 7, bit(6));
+    put(8, 8, bit(7));
+    put(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) {
+      put(14 - i, 8, bit(i));
+    }
+    for (let i = 0; i < 8; i++) {
+      put(size - 1 - i, 8, bit(i));
+    }
+    for (let i = 8; i < 15; i++) {
+      put(8, size - 15 + i, bit(i));
+    }
+    put(8, size - 8, true);
+  };
+  drawFormat(modules, 0);
+  if (ver >= 7) {
+    let rem = ver;
+    for (let i = 0; i < 12; i++) {
+      rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    }
+    const vbits = (ver << 12) + rem;
+    for (let i = 0; i < 18; i++) {
+      const dark = ((vbits >>> i) & 1) !== 0;
+      const a = size - 11 + (i % 3);
+      const b = Math.floor(i / 3);
+      setFn(a, b, dark);
+      setFn(b, a, dark);
+    }
+  }
+
+  let bitIndex = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) {
+      right = 5;
+    }
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const upward = ((right + 1) & 2) === 0;
+        const y = upward ? size - 1 - vert : vert;
+        if (!fn[y][x] && bitIndex < all.length * 8) {
+          modules[y][x] = ((all[bitIndex >>> 3] >>> (7 - (bitIndex & 7))) & 1) !== 0;
+          bitIndex += 1;
+        }
+      }
+    }
+  }
+
+  let best = null;
+  let bestScore = Infinity;
+  for (let mask = 0; mask < 8; mask++) {
+    const m = modules.map((row) => row.slice());
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        let invert = false;
+        if (mask === 0) { invert = (x + y) % 2 === 0; }
+        if (mask === 1) { invert = y % 2 === 0; }
+        if (mask === 2) { invert = x % 3 === 0; }
+        if (mask === 3) { invert = (x + y) % 3 === 0; }
+        if (mask === 4) { invert = (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; }
+        if (mask === 5) { invert = ((x * y) % 2) + ((x * y) % 3) === 0; }
+        if (mask === 6) { invert = (((x * y) % 2) + ((x * y) % 3)) % 2 === 0; }
+        if (mask === 7) { invert = (((x + y) % 2) + ((x * y) % 3)) % 2 === 0; }
+        if (!fn[y][x] && invert) {
+          m[y][x] = !m[y][x];
+        }
+      }
+    }
+    drawFormat(m, mask);
+    const score = qrPenalty(m, size);
+    if (score < bestScore) {
+      bestScore = score;
+      best = m;
+    }
+  }
+  return best;
+}
+
+function drawQr(canvas, text) {
+  const ctx = canvas.getContext("2d");
+  const matrix = text ? qrMatrix(text) : null;
+  if (!matrix) {
+    canvas.width = 10;
+    canvas.height = 10;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 10, 10);
+    return;
+  }
+  const quiet = 4;
+  const cell = 8;
+  const total = (matrix.length + quiet * 2) * cell;
+  canvas.width = total;
+  canvas.height = total;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, total, total);
+  ctx.fillStyle = "#000000";
+  matrix.forEach((row, y) => {
+    row.forEach((dark, x) => {
+      if (dark) {
+        ctx.fillRect((x + quiet) * cell, (y + quiet) * cell, cell, cell);
+      }
+    });
+  });
+}
+
+/* ---------- Démarrage ---------- */
+
 function bind() {
   $("appSelect").addEventListener("change", () => guarded(onSelectApp));
+  $("newToggle").addEventListener("click", () => toggleNew($("newBar").hidden));
+  $("newCancel").addEventListener("click", () => toggleNew(false));
   $("newBtn").addEventListener("click", () => guarded(onNew));
-  $("saveBtn").addEventListener("click", () => guarded(onSave));
+  $("newName").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      guarded(onNew);
+    }
+    if (event.key === "Escape") {
+      toggleNew(false);
+    }
+  });
   $("runBtn").addEventListener("click", () => guarded(onRun));
   $("stopBtn").addEventListener("click", () => guarded(onStop));
   $("exportBtn").addEventListener("click", () => guarded(onExport));
@@ -577,13 +1424,36 @@ function bind() {
   $("aiApplyBtn").addEventListener("click", () => guarded(onApplyAI));
   $("askBtn").addEventListener("click", () => guarded(onAsk));
   $("undoBtn").addEventListener("click", () => guarded(onUndo));
+  $("copyConsoleBtn").addEventListener("click", () => guarded(onCopyConsole));
+  $("clearConsoleBtn").addEventListener("click", onClearConsole);
+  $("conToggle").addEventListener("click", () => setConsole($("consoleWrap").classList.contains("collapsed")));
+  $("mobilePill").addEventListener("click", () => guarded(openMobile));
+  $("mobileOn").addEventListener("click", () => guarded(() => mobileAction("mobile_start")));
+  $("mobileOff2").addEventListener("click", () => guarded(() => mobileAction("mobile_stop")));
+  $("mobileRegen").addEventListener("click", () => guarded(() => mobileAction("mobile_regen")));
+  $("mobileCopy").addEventListener("click", () => guarded(onMobileCopy));
+  $("mobileClose").addEventListener("click", () => {
+    $("mobileModal").hidden = true;
+  });
+  $("mobileIp").addEventListener("change", () => {
+    state.mobileIp = $("mobileIp").value;
+    if (state.mobile) {
+      renderMobile(state.mobile);
+    }
+  });
+  $("copyClose").addEventListener("click", () => {
+    $("copyModal").hidden = true;
+  });
+  $("connectBtn").addEventListener("click", () => guarded(onConnect));
+  $("connectCode").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      guarded(onConnect);
+    }
+  });
   ["pyText", "htmlText", "reqsText", "hiddenInput", "extraInput", "onefileChk", "windowedChk"].forEach((id) => {
     $(id).addEventListener("input", scheduleSave);
     $(id).addEventListener("change", scheduleSave);
   });
-  $("copyConsoleBtn").addEventListener("click", () => guarded(onCopyConsole));
-  $("askTopBtn").addEventListener("click", () => guarded(onAsk));
-  $("replyTopBtn").addEventListener("click", () => guarded(onReply));
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));
   });
@@ -596,6 +1466,16 @@ function bind() {
       }
     });
   });
+  window.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey ? true : event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      guarded(async () => {
+        await saveCurrent();
+        setMsg("Enregistré.", "good");
+      });
+    }
+  });
+  initSplitter();
 }
 
 async function init() {
@@ -605,7 +1485,12 @@ async function init() {
   if (state.starting) {
     return;
   }
-  if (!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_state === "function")) {
+  if (!REMOTE) {
+    if (!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_state === "function")) {
+      return;
+    }
+  } else if (!state.token) {
+    showConnect("");
     return;
   }
   state.starting = true;
@@ -613,19 +1498,39 @@ async function init() {
     const s = await api("get_state");
     refreshApps(s.apps, s.last);
     await loadApp(s.last);
-    $("info").textContent = "Données : " + s.data_dir + " - Python " + s.python_version;
+    $("dataInfo").textContent = "Données : " + s.data_dir + " - Python " + s.python_version;
     state.ready = true;
-    state.timer = setInterval(poll, 400);
+    state.timer = setInterval(poll, REMOTE ? 800 : 400);
     poll();
   } catch (e) {
     state.starting = false;
-    setMsg(e && e.message ? e.message : String(e), "err");
+    if (!(e && e.auth)) {
+      setMsg(e && e.message ? e.message : String(e), "err");
+    }
   }
 }
 
-bind();
-window.addEventListener("pywebviewready", init);
-document.addEventListener("DOMContentLoaded", () => {
+function start() {
+  bind();
+  setConsole(window.innerWidth > 720);
+  if (REMOTE) {
+    document.body.classList.add("remote");
+    const fromLink = location.hash.length > 1 ? location.hash.slice(1) : "";
+    if (fromLink) {
+      state.token = fromLink;
+      storeToken(fromLink);
+      try {
+        history.replaceState(null, "", location.pathname);
+      } catch (e) {
+        /* sans importance */
+      }
+    } else {
+      state.token = readToken();
+    }
+    init();
+    return;
+  }
+  window.addEventListener("pywebviewready", init);
   init();
   let tries = 0;
   const timer = setInterval(() => {
@@ -636,7 +1541,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     init();
   }, 100);
-});
+}
+
+document.addEventListener("DOMContentLoaded", start);
 </script>
 </body>
 </html>

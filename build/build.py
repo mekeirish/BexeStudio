@@ -73,13 +73,31 @@ if cfg["icon"]:
 for module in cfg["hidden"].split(","):
     if module.strip():
         cmd += ["--hidden-import", module.strip()]
-if cfg.get("files"):
+if cfg.get("files") or cfg["icon"]:
     # Seuls les fichiers choisis cette fois sont embarqués
     bundle = Path("fichiers").resolve()
     bundle.mkdir(exist_ok=True)
-    for filename in cfg["files"]:
+    for filename in cfg.get("files", []):
         shutil.copy(src / "files" / filename, bundle / filename)
+    if cfg["icon"] and not (bundle / "icon.png").exists():
+        # L'icône choisie est aussi disponible dans le programme : fichiers/icon.png
+        from PIL import Image
+        Image.open(src / "icon.ico").convert("RGBA").save(bundle / "icon.png")
     cmd += ["--add-data", f"{bundle}{os.pathsep}fichiers"]
+if cfg.get("mode") == "web":
+    # Site web embarqué + réglages de la fenêtre
+    if not (src / "web" / "index.html").exists():
+        fail("Le site ne contient pas de index.html.")
+    web = Path("bexe_web").resolve()
+    if web.exists():
+        shutil.rmtree(web)
+    shutil.copytree(src / "web", web / "site")
+    settings = dict(cfg.get("web") or {}, name=name)
+    (web / "settings.json").write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
+    cmd += ["--add-data", f"{web}{os.pathsep}bexe_web"]
+if "webview" in modules and (src / "bexe_hook.py").exists():
+    # Message clair au lancement si WebView2 manque sur le PC
+    cmd += ["--runtime-hook", str((src / "bexe_hook.py").resolve())]
 cmd += shlex.split(cfg["extra"])
 cmd.append("app_to_build.py")
 run("Erreur PyInstaller", cmd)

@@ -1,9 +1,13 @@
 import ast
+import hmac
 import http.server
+import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -16,6 +20,13 @@ from pathlib import Path
 import webview
 
 PORT = 48231
+MOBILE_PORT = 48232
+TOKEN_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+MAX_BODY = 30 * 1024 * 1024
+RPC_ALLOWED = (
+    "get_state", "load_app", "save_app", "new_app", "run_app", "stop_app", "poll", "export_bexe",
+    "parse_ai", "ask_ai", "snapshot_app", "undo_app", "prepare_python",
+)
 HTML_PAGE = {{HTML_PAGE}}
 
 PY_VERSION = "3.12.8"
@@ -24,6 +35,34 @@ PIP_URL = "https://bootstrap.pypa.io/get-pip.py"
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 PLACEHOLDER = "{" + "{HTML_PAGE}" + "}"
 FENCE = "`" * 3
+
+
+def strip_block_marks(text):
+    """Retire les marqueurs de blocs de Bcode (commentaires BLOC et FIN) d'un projet Python + HTML."""
+    text = str(text)
+    if "#BLOC:py:" not in text and "#BLOC:bexe:" not in text:
+        return text
+    kinds = (("/*#BLOC:", "*/"), ("/*#FIN:", "*/"), ("<!--#BLOC:", "-->"), ("<!--#FIN:", "-->"))
+    lines = []
+    for line in text.split("\n"):
+        current = line
+        changed = False
+        for opener, closer in kinds:
+            at = current.find(opener)
+            while at >= 0:
+                end = current.find(closer, at + len(opener))
+                if end < 0:
+                    break
+                name = current[at + len(opener):end]
+                if not name or any(char in name for char in " \t\r*<>"):
+                    break
+                current = current[:at] + current[end + len(closer):]
+                changed = True
+                at = current.find(opener)
+        if changed and not current.strip():
+            continue
+        lines.append(current)
+    return "\n".join(lines)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 RUNNER_CODE = (
@@ -149,6 +188,75 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
+class MobileServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+    api = None
+
+
+class MobileHandler(http.server.BaseHTTPRequestHandler):
+    """Serveur du mode mobile : la même interface, servie au téléphone, et un canal /rpc protégé par un code."""
+
+    def log_message(self, format, *args):
+        pass
+
+    def _client_ip(self) -> str:
+        return self.client_address[0]
+
+    def _private_client(self) -> bool:
+        try:
+            address = ipaddress.ip_address(self._client_ip().replace("::ffff:", ""))
+        except ValueError:
+            return False
+        return address.is_private or address.is_loopback or address.is_link_local
+
+    def _send(self, code, body, ctype) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, code, payload) -> None:
+        self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def do_GET(self):
+        if not self._private_client():
+            self._send(403, b"Reseau refuse", "text/plain; charset=utf-8")
+            return
+        path = self.path.split("?")[0].split("#")[0]
+        if path in ("/", "/index.html"):
+            self._send(200, self.server.api._remote_page().encode("utf-8"), "text/html; charset=utf-8")
+        else:
+            self._send(404, b"Not found", "text/plain; charset=utf-8")
+
+    def do_POST(self):
+        api = self.server.api
+        try:
+            if not self._private_client():
+                self._send_json(403, {"ok": False, "error": "Réseau refusé."})
+                return
+            if self.path.split("?")[0] != "/rpc":
+                self._send_json(404, {"ok": False, "error": "Introuvable."})
+                return
+            state = api._mobile_auth(self._client_ip(), self.headers.get("X-Bexe-Token", ""))
+            if state != "ok":
+                message = "Trop d'essais : attends une minute." if state == "locked" else "Code refusé."
+                self._send_json(403, {"ok": False, "error": message, "auth": False})
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                self._send_json(413, {"ok": False, "error": "Envoi trop gros."})
+                return
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            result = api._rpc(payload.get("name"), payload.get("args"))
+            self._send_json(200, result)
+        except Exception as exc:
+            self._send_json(500, fail(exc))
+
+
 class Api:
     def __init__(self):
         self._window = None
@@ -164,6 +272,11 @@ class Api:
         self._proc = None
         self._running = False
         self._env_busy = False
+        self._version = 0
+        self._version_app = ""
+        self._mobile = None
+        self._fails = {}
+        self._clients = {}
 
     def set_window(self, window):
         self._window = window
@@ -219,13 +332,23 @@ class Api:
         app.mkdir(parents=True, exist_ok=True)
         cfg_text = json.dumps(self._clean_config(cfg), indent=2, ensure_ascii=False)
         new_texts = {"app.py": str(py), "page.html": str(html), "requirements.txt": str(reqs), "config.json": cfg_text}
-        if (app / "app.py").exists():
-            if any(self._read_text(app / key) != value for key, value in new_texts.items()):
-                self._snapshot(name)
+        existed = (app / "app.py").exists()
+        changed = (not existed) or any(self._read_text(app / key) != value for key, value in new_texts.items())
+        if existed and changed:
+            self._snapshot(name)
         self._write_text(app / "app.py", py)
         self._write_text(app / "page.html", html)
         self._write_text(app / "requirements.txt", reqs)
         self._write_text(app / "config.json", cfg_text)
+        if changed:
+            self._bump(name)
+
+    def _bump(self, name) -> int:
+        """Numéro de version partagé : l'interface du PC et celle du téléphone savent ainsi qu'un projet a changé."""
+        with self._lock:
+            self._version += 1
+            self._version_app = str(name)
+            return self._version
 
     def _snapshot(self, name, force=False) -> None:
         app = self._app_dir(name)
@@ -279,6 +402,7 @@ class Api:
             for key in APP_FILES:
                 if (target / key).exists():
                     shutil.copy2(target / key, app / key)
+            self._bump(name)
             return ok(self._read_app(name))
         except Exception as exc:
             return fail(exc)
@@ -302,6 +426,7 @@ class Api:
             "html": self._read_text(app / "page.html"),
             "reqs": self._read_text(app / "requirements.txt"),
             "config": self._clean_config(cfg),
+            "version": self._version,
         }
 
     def _app_names(self) -> list:
@@ -335,6 +460,10 @@ class Api:
 
     def _normalize(self, py, html):
         notes = []
+        cleaned = strip_block_marks(py)
+        if cleaned != py:
+            py = cleaned
+            notes.append("marqueurs de blocs retirés du Python")
         for quote in ('"""', "'''", '"', "'"):
             wrapped = quote + PLACEHOLDER + quote
             if wrapped in py:
@@ -503,7 +632,7 @@ class Api:
             if not isinstance(data, dict):
                 raise ValueError("Données invalides.")
             self._write_app(name, data.get("py", ""), data.get("html", ""), data.get("reqs", ""), data.get("config", {}))
-            return ok(True)
+            return ok({"version": self._version})
         except Exception as exc:
             return fail(exc)
 
@@ -596,11 +725,12 @@ class Api:
             new_reqs, added, unknown = self._detect_libs(code, reqs, app)
             if added:
                 self._write_text(app / "requirements.txt", new_reqs)
+                self._bump(name)
                 self._log_line("Bibliothèques ajoutées automatiquement : " + ", ".join(added))
             for module in unknown:
                 self._log_line("Attention : le module " + module + " n'est pas standard. Ajoute son paquet pip dans Bibliothèques.")
             threading.Thread(target=self._run_worker, args=(name,), daemon=True).start()
-            return ok({"reqs": new_reqs, "added": added})
+            return ok({"reqs": new_reqs, "added": added, "version": self._version})
         except Exception as exc:
             return fail(exc)
 
@@ -686,9 +816,126 @@ class Api:
                     "running": self._running,
                     "env_busy": self._env_busy,
                     "env_ready": self._env_ready(),
+                    "version": self._version,
+                    "version_app": self._version_app,
+                    "mobile_on": self._mobile is not None,
+                    "mobile_clients": self._client_count(),
                 })
         except Exception as exc:
             return fail(exc)
+
+    # ---- Mode mobile : la même interface, pilotée depuis le téléphone ----
+
+    def _mobile_token(self, renew=False) -> str:
+        token = str(self._settings.get("mobile_token", ""))
+        if renew or len(token) < 8:
+            token = "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(10))
+            self._settings["mobile_token"] = token
+            self._save_settings()
+        return token
+
+    def _lan_ips(self) -> list:
+        ips = []
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("10.255.255.255", 1))
+            ips.append(probe.getsockname()[0])
+            probe.close()
+        except Exception:
+            pass
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                ip = info[4][0]
+                if ip not in ips and not ip.startswith("127.") and not ip.startswith("169.254."):
+                    ips.append(ip)
+        except Exception:
+            pass
+        return [ip for ip in ips if not ip.startswith("0.")]
+
+    def _client_count(self) -> int:
+        now = time.time()
+        return len([seen for seen in list(self._clients.values()) if now - seen < 12])
+
+    def _mobile_state(self) -> dict:
+        token = self._mobile_token()
+        return {
+            "on": self._mobile is not None,
+            "port": MOBILE_PORT,
+            "token": token,
+            "ips": self._lan_ips(),
+            "clients": self._client_count(),
+        }
+
+    def mobile_info(self):
+        try:
+            return ok(self._mobile_state())
+        except Exception as exc:
+            return fail(exc)
+
+    def mobile_start(self):
+        try:
+            if self._mobile is None:
+                try:
+                    server = MobileServer(("0.0.0.0", MOBILE_PORT), MobileHandler)
+                except OSError:
+                    raise ValueError("Le port " + str(MOBILE_PORT) + " est déjà utilisé : ferme l'autre copie de Bexe Studio.")
+                server.api = self
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                self._mobile = server
+            return ok(self._mobile_state())
+        except Exception as exc:
+            return fail(exc)
+
+    def mobile_stop(self):
+        try:
+            self._stop_mobile()
+            return ok(self._mobile_state())
+        except Exception as exc:
+            return fail(exc)
+
+    def _stop_mobile(self) -> None:
+        server = self._mobile
+        self._mobile = None
+        self._clients = {}
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+    def mobile_regen(self):
+        try:
+            self._mobile_token(renew=True)
+            self._clients = {}
+            return ok(self._mobile_state())
+        except Exception as exc:
+            return fail(exc)
+
+    def _mobile_auth(self, ip, token) -> str:
+        """Vérifie le code d'accès. Après trop d'essais ratés, l'adresse est bloquée une minute."""
+        now = time.time()
+        count, until = self._fails.get(ip, (0, 0))
+        if until > now:
+            return "locked"
+        expected = self._mobile_token()
+        if hmac.compare_digest(str(token).encode("utf-8"), expected.encode("utf-8")):
+            self._fails.pop(ip, None)
+            self._clients[ip] = now
+            return "ok"
+        count += 1
+        if count >= 8:
+            self._fails[ip] = (0, now + 60)
+        else:
+            self._fails[ip] = (count, 0)
+        return "bad"
+
+    def _remote_page(self) -> str:
+        return HTML_PAGE.replace("<head>", "<head><script>window.BEXE_REMOTE = true;</script>", 1)
+
+    def _rpc(self, name, args):
+        if name not in RPC_ALLOWED:
+            return {"ok": False, "error": "Action non autorisée depuis le téléphone."}
+        if not isinstance(args, list):
+            args = []
+        return getattr(self, name)(*args)
 
     def export_bexe(self, name):
         try:
@@ -728,6 +975,7 @@ class Api:
 
     def parse_ai(self, text):
         try:
+            text = strip_block_marks(text)
             pattern = re.compile(r"^\s*={3,}\s*BEXE\s*:\s*([A-Za-z_]+)\s*={3,}\s*$")
             raw = {}
             key = None
@@ -881,6 +1129,10 @@ def main():
         api.set_window(window)
         webview.start(private_mode=False)
     finally:
+        try:
+            api._stop_mobile()
+        except Exception:
+            pass
         server.shutdown()
         server.server_close()
 

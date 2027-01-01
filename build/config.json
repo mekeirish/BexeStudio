@@ -1,11 +1,17 @@
 {
   "name": "BexeStudio",
+  "mode": "py",
+  "arch": "x64",
+  "web": null,
   "onefile": true,
   "windowed": true,
-  "icon": true,
-  "files": [],
+  "icon": false,
+  "iconFromRepo": false,
+  "files": [
+    "images.jpeg"
+  ],
   "hidden": "webview",
   "extra": "--collect-all webview",
   "bexePage": true,
-  "stamp": 1796204935195
+  "stamp": 1798820029766
 }
